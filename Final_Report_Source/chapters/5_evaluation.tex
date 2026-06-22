@@ -1,0 +1,191 @@
+\chapter{Evaluation}
+\label{ch:testing}
+
+With the new compilation pipeline made, its effectiveness is now evaluated. The evaluation is based off benchmarking to discuss its performance, as well as a discussion of the overall design and extensibility.
+
+% \section{Overview of Comparison}
+% % Briefly: original OPS vs IR-based pipeline
+% This work evaluates an intermediate representation (IR)-based compilation pipeline for OPS applications against the existing OPS compilation approach. The original OPS toolchain relies on source-to-source translation and backend-specific code generation, whereas the proposed approach introduces a structured lowering pipeline built on xDSL and MLIR.
+
+% The comparison focuses on how both approaches translate high-level OPS constructs into executable code, and how this impacts performance, extensibility, and compilation transparency. In particular, the IR-based pipeline exposes optimisation opportunities through explicit passes and transformations, which are largely implicit or fixed in the original OPS implementation.
+
+% \section{Testing Goals}
+% % What are you trying to prove? (performance, flexibility, correctness)
+% The evaluation is designed around three primary goals:
+
+% \begin{itemize}
+%     \item \textbf{Performance}: To determine whether the IR-based pipeline can achieve comparable or improved runtime performance relative to the original OPS toolchain across different execution strategies (sequential, OpenMP, GPU).
+%     \item \textbf{Correctness}: To ensure that the transformed programs produce numerically equivalent results to the original OPS implementations.
+%     \item \textbf{Flexibility and Extensibility}: To assess whether the IR-based design enables easier modification of compilation strategies, such as introducing new optimisations or targeting different backends.
+% \end{itemize}
+
+
+% \section{Experimental Setup}
+% Hardware, compiler flags, datasets, environment
+All experiments were conducted on a single node in the Blythe GPU cluster, part of Warwick University's Scientific Computing Research Technology Platform (SCRTP).
+
+
+%TC:ignore
+\begin{table}[H]
+\centering
+    \begin{tabular}{|c|p{0.75\linewidth}|}
+    \hline
+    \textbf{System} & Blythe GPU Cluster (GPU Slurm Partition) \\ \hline \hline
+    \textbf{Node Model} & Dell PowerEdge R7615 \\ \hline
+    \textbf{Processors} & $1 \times$ AMD 9354P Genoa (Zen 4) \\ \hline
+    \textbf{Cores} & 32 \\ \hline
+    \textbf{CPU Clock Speed} & 3.25 GHz frequency (base)\\ \hline
+    \textbf{Memory per node} & 192 GB of DDR5-4800 RAM \\ \hline
+    \textbf{GPU Architecture} & 3 × NVIDIA L40 GPUs (Ada Lovelace, SM 8.9), 48 GB VRAM each \\ \hline
+    \textbf{Interconnect} & NVIDIA ConnectX-7 NDR200 InfiniBand (200 Gbit/s) \\ \hline
+    \textbf{Operating System} & RHEL 9.x \\ \hline
+    \textbf{Workload Manager} & SLURM \\ \hline
+    \end{tabular}
+    \caption{System specifications for the Blythe cluster nodes used in benchmarking.}
+    \label{table:specs}
+\end{table}
+%TC:endignore
+
+The \texttt{blythe} cluster nodes organisation is as follows:
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/7_conclusions/output.png}
+    \caption{Architecture topology for a \texttt{blythe} node on the \texttt{gpu} slurm partition, captured using \texttt{lstopo}.}
+    \label{fig:placeholder}
+\end{figure}
+
+% The following software environment was used:
+
+% Compiler: [e.g. Clang/LLVM version]
+% MLIR/xDSL: [version or commit if relevant]
+% OPS Library: [version used for baseline]
+% CUDA Toolkit: CUDA 12.8.0
+
+
+\section{Methodology}
+
+The Laplace2D application was chosen from the OPS example applications\cite{OPS-APPS} as the primary test case. It implements a standard 5-point Laplacian stencil, as introduced in Section~\ref{sec:stencil}, and is representative of structured grid stencil computations used in scientific computing. The application contains several kernels, including auxiliary setup kernels such as halo initialisation, which are executed outside the timed region. The core computation is performed by a single stencil kernel applied iteratively over a two-dimensional grid, and only this kernel is included in timing measurements.
+
+This structure makes the application well-suited for evaluating correctness and performance, as the single computational kernel isolates the effects of the compilation pipeline while still capturing key characteristics of stencil workloads, including data dependencies, structured memory access patterns, and parallelism. The test application was executed five times for each configuration, with the highest and lowerest results being disregarded and arithmetic mean taken of the remaining three times. Experiments were conducted across multiple grid sizes to evaluate behaviour under different problem scales. For OpenMP-based executions, five threads were used in all cases to ensure consistent parallel configuration across tests. This setup provides a controlled and repeatable benchmarking methodology for both correctness and performance evaluation.
+
+\section{Performance Results}
+
+\subsubsection{Sequential Execution}
+
+\begin{table}[H]
+\centering
+    %TC:ignore
+    \begin{tabular}{|c|c|c|}
+    \hline
+    \multirow{2}{*}{\textbf{Grid Size}} & \multicolumn{2}{c|}{\textbf{Runtime (seconds)}} \\ \cline{2-3}
+    & \textbf{Original OPS} & \textbf{IR-Based Pipeline} \\ \hline \hline
+    4096 x 4096 & 12.4620 & 103.0734 \\
+    \hline
+    6144 x 6144 & 25.5775 &  226.4968 \\
+    \hline
+    8192 x 8192 &  45.7066 & 398.8962 \\
+    \hline
+    16384 x 16384 & 182.6400 & 1613.0073 \\
+    \hline
+    \end{tabular}
+    \caption{Timing results for sequential execution of the 2D Laplace application.}
+    \label{table:term2-schedule}
+    %TC:endignore
+\end{table}
+
+\begin{figure}[H]
+    \centering
+
+    \begin{subfigure}[t]{0.49\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/sequential_runtime.png}
+        \caption{Sequential runtime}
+        \label{fig:seq-runtime}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.49\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/sequential_speedup.png}
+        \caption{Sequential speedup}
+        \label{fig:seq-speedup}
+    \end{subfigure}
+
+    \caption{Sequential execution performance of the 2D Laplace application.}
+    \label{fig:seq-performance}
+\end{figure}
+
+The results for sequential execution show a consistent increase in runtime as the grid size grows for both the original OPS implementation and the IR-based compilation pipeline. This behaviour is expected, as the computational cost of the 5-point Laplacian stencil scales linearly with the number of grid points. Across all tested grid sizes, the IR-based pipeline exhibits higher absolute runtime compared to the original OPS-generated code. The performance gap remains relatively stable across problem sizes, indicating that the overhead introduced by the current compilation pipeline is systematic rather than dependent on grid size.
+
+The speedup results reinforce this observation, remaining approximately constant across all configurations. This suggests that while the IR-based pipeline is currently less efficient, it preserves correct scaling behaviour and does not introduce irregular performance degradation as the problem size increases. Overall, the sequential results demonstrate correct execution and predictable scaling characteristics, while also highlighting the presence of a consistent performance overhead relative to the OPS baseline.
+
+Upon reflection, this may be attributed to the transformation from OPS constructs into the stencil dialect. In particular, treating OPS function arguments as raw LLVM pointers and manually converting them to \texttt{memref} types may introduce overhead in the lowering pipeline. This represents a non-idiomatic form of IR lowering, as it temporarily reverses the usual abstraction gradient by moving from lower-level pointer representations to higher-level memref abstractions. Since this transformation is performed once per function call and is independent of grid size, it is consistent with the constant overhead observed in the sequential execution results. However, the performance gap between the two code generation pipelines is substantial, suggesting that this is unlikely to be the only area requiring optimisation.
+
+\subsubsection{OpenMP Execution}
+\begin{table}[H]
+\centering
+    %TC:ignore
+    \begin{tabular}{|c|c|c|}
+    \hline
+    \multirow{2}{*}{\textbf{Grid Size}} & \multicolumn{2}{c|}{\textbf{Runtime (seconds)}} \\ \cline{2-3}
+    & \textbf{Original OPS} & \textbf{IR-Based Pipeline} \\ \hline \hline
+    4096 x 4096 & 11.9001 & 100.6056 \\
+    \hline
+    6144 x 6144 & 25.3985 & 223.0918 \\
+    \hline
+    8192 x 8192 & 45.5490    & 383.6432\\
+    \hline
+    16384 x 16384 & 182.3763 & 1572.3462 \\
+    \hline
+    \end{tabular}
+    \caption{Timing results for OpenMP execution of the 2D Laplace application.}
+    \label{table:term2-schedule}
+    %TC:endignore
+\end{table}
+
+\begin{figure}[H]
+    \centering
+
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/openmp_runtime.png}
+        \caption{OpenMP runtime}
+        \label{fig:seq-runtime}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/openmp_speedup.png}
+        \caption{OpenMP speedup}
+        \label{fig:seq-speedup}
+    \end{subfigure}
+
+    \caption{OpenMP execution performance of the 2D Laplace application.}
+    \label{fig:seq-performance}
+\end{figure}
+
+The OpenMP results show a very similar trend to the sequential case, with both implementations exhibiting consistent scaling behaviour across increasing grid sizes. As expected, runtime increases proportionally with problem size for both the OPS and IR-based implementations. When comparing absolute performance, the IR-based pipeline again shows higher runtime across all configurations. However, the relative difference between the two implementations remains consistent, indicating that the parallel execution strategy does not significantly alter the performance gap observed in sequential execution. The speedup results further reinforce this observation, as both implementations maintain stable scaling behaviour across all grid sizes, with no additional divergence introduced under parallel execution.
+
+Taken together, these results are consistent with the hypothesis that performance differences originate in earlier lowering stages, potentially including the OPS-to-memref conversion and related abstraction transitions. Since these transformations are independent of problem size and are applied uniformly across execution modes, they provide a plausible source of the constant overhead observed in both sequential and OpenMP runs.
+
+Another potential area for optimisation arises from simplifying the OPS parallel loop API. In the current implementation, the API passes high-level \texttt{ops\_arg} structs, which encapsulate metadata alongside the underlying data pointers. However, at the level of the generated IR, only the underlying data pointers are ultimately required for execution, as the meta data and collected by the \texttt{ops-translator} itself. Since the source OPS code and the generated IR are compiled independently, there is no opportunity for cross-stage dead-argument elimination, meaning that unnecessary arguments are preserved through lowering providing some overhead.
+
+A potential improvement would be to refactor the interface so that OPS directly passes raw data pointers rather than \texttt{ops\_arg} wrapper structs. This would eliminate the need for the data pointer extraction from the structs, simplifying the OPS dialect by removing its extraction operations. The responsibility for extracting the pointers would be done by the chosen C++ compiler before passing the arguments. At this point, function calls would operate purely on pointer-based arguments still, aligning naturally with the target ABI and removing the need for an IR-level wrapper function.
+
+Overall, the performance gap can be attributed to a combination of additional abstraction overhead, incomplete optimisation, and the inherent complexity of constructing an effective lowering pipeline. 
+
+\section{Correctness and Equivalence}
+
+Across the tested application and individual kernel functions outside of the Laplace2D application, the IR-based pipeline produced results that are consistent with those generated by the original OPS toolchain. Representative kernels from example application were used and grid outputs were printed to manually check for consistent outputs. Numerical outputs for the Laplace2D application also matched within expected tolerances, confirming that the lowering process preserves the semantics of the original OPS programs. 
+
+The correctness of the pipeline is largely ensured by preserving program structure through successive lowering stages. Each pass operates on well-defined IR constructs, reducing the likelihood of introducing semantic errors.
+
+\section{Use of Shared Infrastructure and Extensibility}
+
+A key advantage of the IR-based approach is the ability to reuse existing compiler infrastructure. Rather than implementing backend-specific parallel code from scratch, the pipeline builds on established MLIR and xDSL passes. This allows optimisations and lowerings to benefit from well-tested and widely used compiler components, improving robustness. With adaquate knowledge of the compiler frameworks, adding new execution strategies can be straightforward within this pipeline. Since transformations operate on structured IR rather than raw source code, changes are less error-prone and easier to validate. This is largely part of the reason why this new pipeline maintains necessary accuracy.
+
+However, for developers that are new to MLIR and xDSL, using their  transformations passes effectively can be non-trivial. Passes are highly sensitive to IR structure and ordering, and typically fail silently if their expected patterns are not matched. This makes debugging and tuning particularly challenging. In this work, identifying a suitable pass pipeline, especially for GPU lowering, proved difficult due to limited documentation and unclear guidance on pass interactions. As a result, significant optimisation opportunities likely remain unexploited.
+
+Furthermore, a more significant limitation is the translation of kernel functions to IR. As explained in Section~\ref{ssec:specification}, the kernel functions are not limited to any kind of specification. This makes writing the kernel parser and translation logic difficult, as in theory it should support every feature and library function that C/C++ supports to ensure full compatibility. This problem is then doubled when considering to extend this pipeline to work for Fortran kernel functions too. The work required for this part of its project is big enough to being its own open source component, such as Polygeist. Without this completion, the parser requires incremental feature support to handle increasingly complex kernels.
+
+Finally, although MLIR provides a powerful and extensible framework, some aspects of its implementation appear incomplete or not fully optimised. For example, the issues found with MLIR GPU lowering limit support for the full OPS featureset, as mentioned in Section~\ref{ssec:future-gpu}. While navigating through the MLIR source code, widely used compiler passes also contain `TODO' comments showing unbuilt features. 

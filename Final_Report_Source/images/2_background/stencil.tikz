@@ -1,0 +1,135 @@
+% \begin{tikzpicture}[scale=0.8]
+
+% % -----------------------------
+% % Left grid (time t)
+% % -----------------------------
+% \foreach \x in {0,...,4} {
+%     \foreach \y in {0,...,4} {
+%         \draw[gray!50] (\x,\y) rectangle ++(1,1);
+%     }
+% }
+
+% % Highlight neighbors (blue) and center (red)
+% \foreach \coord in {(2,1),(1,2),(3,2),(2,3)} {
+%     \fill[blue!30] \coord rectangle ++(1,1);
+% }
+% \fill[red!60] (2,2) rectangle ++(1,1);
+
+% % Add coordinates (smaller font)
+% \node[scale=0.6] at (2.5,2.5) {$u_{(i,j)}^t$};       % center
+% \node[scale=0.6] at (2.5,3.5) {$u_{(i,j+1)}^t$};     % top
+% \node[scale=0.6] at (2.5,1.5) {$u_{(i,j-1)}^t$};     % bottom
+% \node[scale=0.6] at (1.5,2.5) {$u_{(i-1,j)}^t$};     % left
+% \node[scale=0.6] at (3.5,2.5) {$u_{(i+1,j)}^t$};     % right
+
+% % Label
+% \node[scale=0.7] at (2.5,-0.5) {Grid state at time $t$};
+
+% % -----------------------------
+% % Right grid (time t+1), shifted right
+% % -----------------------------
+% \foreach \x in {7,...,11} {        % shifted 1 unit right
+%     \foreach \y in {0,...,4} {
+%         \draw[gray!50] (\x,\y) rectangle ++(1,1);
+%     }
+% }
+
+% % Highlight updated center (red)
+% \fill[red!60] (9,2) rectangle ++(1,1);
+
+% % Add coordinates
+% \node[scale=0.6] at (9.5,2.5) {$u_{(i,j)}^{t+1}$};
+
+% % Label
+% \node[scale=0.7] at (9.5,-0.5) {Grid state at time $t+1$};
+
+% % -----------------------------
+% % Big arrow showing grid transformation
+% % -----------------------------
+% \draw[->, very thick] (5.2,2.5) -- (6.8,2.5);
+
+% \end{tikzpicture}
+
+\begin{tikzpicture}[scale=0.85, every node/.style={font=\small}]
+
+\def\cs{1.0}
+\pgfmathsetmacro{\lx}{11}   % increased from 8 to 11
+
+% ==========================================
+% LEFT GRID — time t
+% ==========================================
+\foreach \x in {0,...,4} {
+    \foreach \y in {0,...,4} {
+        \draw[gray!40] (\x,\y) rectangle ++(1,1);
+    }
+}
+
+\fill[blue!25] (2,3) rectangle ++(1,1);
+\fill[blue!25] (2,1) rectangle ++(1,1);
+\fill[blue!25] (1,2) rectangle ++(1,1);
+\fill[blue!25] (3,2) rectangle ++(1,1);
+\draw[blue!60] (2,3) rectangle ++(1,1);
+\draw[blue!60] (2,1) rectangle ++(1,1);
+\draw[blue!60] (1,2) rectangle ++(1,1);
+\draw[blue!60] (3,2) rectangle ++(1,1);
+
+\fill[red!35]  (2,2) rectangle ++(1,1);
+\draw[red!70, line width=0.8pt] (2,2) rectangle ++(1,1);
+
+\node[scale=0.62] at (2.5,2.5) {$u^{t}_{i,j}$};
+\node[scale=0.58] at (2.5,3.5) {$u^{t}_{i,j+1}$};
+\node[scale=0.58] at (2.5,1.5) {$u^{t}_{i,j-1}$};
+\node[scale=0.58] at (1.5,2.5) {$u^{t}_{i-1,j}$};
+\node[scale=0.58] at (3.5,2.5) {$u^{t}_{i+1,j}$};
+
+% \node[blue!70!black, scale=0.52] at (2.5,4.35) {$\times\tfrac{1}{4}$};
+% \node[blue!70!black, scale=0.52] at (2.5,0.65) {$\times\tfrac{1}{4}$};
+% \node[blue!70!black, scale=0.52] at (0.55,2.5) {$\times\tfrac{1}{4}$};
+% \node[blue!70!black, scale=0.52] at (4.45,2.5) {$\times\tfrac{1}{4}$};
+
+\node[scale=0.70] at (2.5,-0.6) {Grid at time $t$};
+
+% ==========================================
+% ARROW + formula — centred in the gap (x = 5 to 11, midpoint = 8)
+% ==========================================
+\draw[->, very thick] (5.4,2.5) -- (10.4,2.5);
+
+\node[scale=0.58, align=center] at (7.9,3.45) {%
+    $u^{t+1}_{i,j} = \dfrac{1}{4}(u^{t}_{i+1,j} + u^{t}_{i-1,j} + u^{t}_{i,j+1} + u^{t}_{i,j-1})$};
+
+% ==========================================
+% RIGHT GRID — time t+1  (starts at x=11)
+% ==========================================
+\foreach \x in {0,...,4} {
+    \foreach \y in {0,...,4} {
+        \draw[gray!40] (\lx+\x,\y) rectangle ++(1,1);
+    }
+}
+
+\draw[blue!55, dashed, line width=0.7pt] (13,3) rectangle ++(1,1);
+\draw[blue!55, dashed, line width=0.7pt] (13,1) rectangle ++(1,1);
+\draw[blue!55, dashed, line width=0.7pt] (12,2) rectangle ++(1,1);
+\draw[blue!55, dashed, line width=0.7pt] (14,2) rectangle ++(1,1);
+
+\fill[red!50]  (13,2) rectangle ++(1,1);
+\draw[red!80, line width=0.8pt] (13,2) rectangle ++(1,1);
+\node[scale=0.62] at (13.5,2.5) {$u^{t+1}_{i,j}$};
+% \node[red!60!black, scale=0.48, font=\itshape] at (13.5,2.2) {updated};
+
+\node[scale=0.70] at (13.5,-0.6) {Grid at time $t+1$};
+
+% ==========================================
+% Legend
+% ==========================================
+\fill[red!35]  (0,-1.55) rectangle ++(0.55,0.45);
+\draw[red!70]  (0,-1.55) rectangle ++(0.55,0.45);
+\node[scale=0.56, anchor=west] at (0.65,-1.33) {centre cell $u_{i,j}$};
+
+\fill[blue!25] (3.2,-1.55) rectangle ++(0.55,0.45);
+\draw[blue!60] (3.2,-1.55) rectangle ++(0.55,0.45);
+\node[scale=0.56, anchor=west] at (3.85,-1.33) {neighbours (weight $\tfrac{1}{4}$ each)};
+
+\draw[blue!55, dashed, line width=0.7pt] (9,-1.55) rectangle ++(0.55,0.45);
+\node[scale=0.56, anchor=west] at (9.65,-1.33) {contributing cells at $t$};
+
+\end{tikzpicture}

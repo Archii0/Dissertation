@@ -1,0 +1,572 @@
+\chapter{Background}
+\label{ch:background}
+
+\section{Stencil Computations}
+\label{sec:stencil}
+
+Stencil computations are a fundamental class of numerical algorithms in which each point in a grid is updated using a fixed pattern of neighbouring points, called a stencil\cite{Orchard2011Stencil}. They arise from the discretisation of continuous mathematical models, such as partial differential equations, where space and time are represented on a discrete computational grid.  For example, the 2D Laplacian operator, commonly used in diffusion equations, can be approximated using a five-point stencil\cite{five_point_stencil_wikipedia}:
+
+\[
+\nabla^2 u_{i,j} \approx 
+u_{i+1,j} + u_{i-1,j} + u_{i,j+1} + u_{i,j-1} - 4u_{i,j}.
+\]
+
+Rearranging this expression for the steady-state case $\nabla^2 u = 0$ gives:
+
+\[
+u_{i,j} = \frac{1}{4} \left(
+u_{i+1,j} + u_{i-1,j} + u_{i,j+1} + u_{i,j-1}
+\right),
+\]
+
+which corresponds directly to the stencil update rule used in practice. At each time step, the continuous evolution of the system is approximated by repeatedly applying such local update rules across all grid points.
+
+\begin{figure}[H]
+    \centering
+    \input{images/2_background/stencil.tikz}  
+
+    \caption{Illustration of the 2D five-point Laplacian stencil over two time steps, showing the centre cell (red) and its four immediate neighbours (blue). The value $u_{i,j}^t$ represents the value in the grid cell at index $(i, j)$ at time step $t$.}
+    \label{fig:stencil}
+\end{figure}
+
+% CITE THE OPERATOR
+% \[
+% \nabla^2 u_{i,j} \approx u_{i+1,j} + u_{i-1,j} + u_{i,j+1} + u_{i,j-1} - 4u_{i,j}.
+% \]
+
+
+% At each time step, the continuous evolution of the system is approximated by repeatedly applying such local update rule across all grid points.
+
+This structure can be viewed as a direct mapping of continuous mathematical operators onto a discrete computational grid, where the continuous domain is approximated by finite samples. The resulting computation is highly regular and data-parallel, since each grid point performs the same operation using values from a fixed local neighbourhood. This makes stencil computations well-suited for parallel execution, as updates within a single time step are independent and can be executed in parallel.
+
+% In distributed-memory systems, this requires halo exchanges between subdomains, introducing synchronisation and communication overhead\cite{hpc_halo_exchange}. Despite this, stencil computations scale efficiently due to their regular structure and predictable, local communication patterns, as data is exchanged only along subdomain boundaries.
+
+% \section{OPS DSL}
+
+% % motivation for OPS!
+% Most scientific codes, including stencil applications, are developed by domain scientists with limited formal programming training\cite{OPS_Original}. Optimising these applications for modern, heterogeneous parallel hardware is challenging, motivating frameworks like OPS that provide high-level abstractions and performance portability.
+
+% % summary
+% \acrshort{OPS} is a framework designed to simplify the development of high-performance applications that involve stencil computations\cite{OPS_Publicaion}. It provides a library with APIs for declaring meshes and operations on them in C/C++ and Fortran\cite{OPS_API_docs}. Source code written using these APIs is processed by a source-to-source compiler (the \texttt{ops-translator}) which generates parallel code for specific backends and hardware platforms, abstracting the low-level details of parallel execution. Multiple backends are supported by OPS, including CUDA, OpenMP and MPI, SYCL, and HIP.
+
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=1\textwidth]{images/2_background/ops-architecture.png}
+%     \caption{An illustration of the overall architecture of OPS, modified from an OPS presentation\cite{Mudalige2022EvolvingHPC}.}
+%     \label{fig:ops_architecture_old}
+% \end{figure}
+
+% % ops application structure
+% OPS applications are structured around two main API phases: initialisation and iteration over the mesh\cite{OPS_API_docs}. In the initialisation phase, the primary task is to declare data and define the computational domain. This begins with creating one or more blocks using \mintinline{C++}{ops_block}, which define the grid dimensionality and serve as containers for datasets. The datasets themselves are then declared on these blocks via \mintinline{C++}{ops_dat}. 
+
+% % parloops
+% The iteration phase is driven by parallel loops, implemented through \mintinline{C++}{ops_par_loop()}. Each loop operates on a single block and iterates over datasets according to a defined stencil pattern. The \mintinline{C++}{ops_par_loop} API is very significant, as it is the target for which \texttt{ops-translator} generates code.
+
+
+
+% \begin{code}
+%     %TC:ignore
+%     \begin{minted}{c++}
+%     // Declare a block
+%     ops_block grid0 = ops_decl_block(2, "grid0");
+    
+%     // Declare a dataset on the block
+%     int size[2] = {20, 20};
+%     double* temp = NULL;
+%     ops_dat data0 = ops_decl_dat(grid0, 1, size, NULL, NULL, NULL, temp, "double", "data0");
+    
+%     ...
+    
+%     // Parallel loop over the dataset
+%     int iter_range[] = {0, 20, 0, 20};
+%     ops_par_loop(access_populate_kernel, "access_populate_kernel", grid0, 2, iter_range,
+%                  ops_arg_dat(data0, 1, NULL, "double", OPS_WRITE),
+%                  ops_arg_idx());
+%     ...
+%     \end{minted}
+%     %TC:endignore
+%     \caption{An example code snippet showing OPS API usage. The snippet was taken and modified from the OPS-APPS GitHub repository\cite{OPS-APPS}.}
+%     \label{listing:cpp-ddot-mpi}
+% \end{code}
+
+% \subsection{Specifying a Stencil Computation}
+
+% % more on par loops
+% A stencil computation is specified through a call to the \texttt{ops\_par\_loop} API. Each call contains multiple arguments, the first of which being a kernel function. The role of the kernel function is to specify what stencil computation should occur for each point in the mesh.
+
+% % Talk about the ops_par_loop API here!
+
+% \begin{figure}[H]
+% \centering
+
+% \begin{minipage}{0.48\textwidth}
+% \begin{minted}{C++}
+% void demo_kernel(
+%     const ACC<double> &A, 
+%     ACC<double> &Anew, 
+%     double *error, 
+%     const int *idx) 
+% {
+%     Anew(0,0) = A(1,0) + A(-1,0) 
+%         + idx[0] * pi;
+%     *error = fmax(*error, 
+%         fabs(Anew(0,0) - 
+%         A(0,0)));
+% }
+
+% \end{minted}
+% \caption*{(a) A sample kernel function}
+% \end{minipage}
+% \hfill
+% \begin{minipage}{0.48\textwidth}
+% \begin{minted}{c++}
+% ops_par_loop(
+%     demo_kernel, "demo_kernel", 
+%     block, 2, interior,
+%     ops_arg_dat(d_A, 1, S2D_5pt, "double", OPS_READ),
+%     ops_arg_dat(d_Anew, 1, S2D_00, "double", OPS_RW),
+%     ops_arg_reduce(h_error, 1, "double", OPS_MAX),
+%     ops_arg_idx()
+% );
+% \end{minted}
+% \caption*{(b) An \texttt{ops\_par\_loop} function call}
+% \end{minipage}
+% \caption{CAPTION.}
+% \label{fig:kernel-func}
+% \end{figure}
+
+% The kernel function shown in Figure~\ref{fig:kernel-func}, takes in the following four arguments: a stencil field \texttt{A}; a stencil field \texttt{Anew}, a reduction variable \texttt{error}; and an cell index pointer \texttt{idx}. \texttt{A} and \texttt{Anew} are two stencil fields over the same block - these are used to read values from \texttt{A} to update the current cell value in \texttt{Anew}.
+
+% The variable \texttt{pi} is declared as a global \acrshort{OPS} constant, so it is accessible within any written kernel function. The index pointer gives index of the current cell in the grid. For a 2-dimensional grid, \texttt{idx[0]} gives the index in the $x$ dimension.
+
+% Finally, the \texttt{error} variable is part of a reduction. This scalar value is updated for each grid cell processed, and the final value is available to the programmer to use in the wider program.
+
+% This kernel function is then used as an argument in the parallel loop call, also in Figure~\ref{fig:kernel-func}. It should be noted that the \texttt{ops\_arg} arguments match the input arguments to the kernel function. Each stencil field is specified with by \texttt{ops\_arg\_dat}, the reduction is specified by \texttt{ops\_arg\_reduce} and the access to the current cell index is specified by \texttt{ops\_arg\_idx}.
+% % Talk about the supported features in OPS!!!
+
+
+% \subsection{OPS-Translator}
+
+% The main component in OPS is the \texttt{ops-translator}, which when invoked will perform the source-to-source code transpilation.
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=1\textwidth]{images/4_system_architecture/ops-translator-old.png}
+%     \caption{An end-to-end data flow diagram of the ops-translator.}
+%     \label{fig:ops_architecture}
+% \end{figure}
+
+% The translator workflow consists of several stages. First, the source files are parsed, and information about kernels (from the \mintinline{C++}{ops_par_loop} API calls) is extracted into an abstract representation. Semantic validation is then performed on this kernel information to ensure correctness. In the translation phase, the source code is modified so that it can correctly reference the parallel loop implementations that will be generated during code generation.
+
+% During code generation, kernel details are used to produce backend-specific code. A parallelisation scheme is selected, which provides Jinja templates for implementing the kernels. This phase outputs a master kernels file, containing declarations of all generated kernel functions, as well as individual kernel files containing the implementations generated from the templates.
+
+\section{OPS DSL}
+
+Most scientific applications, including stencil computations, are often written directly using programming constructs such as nested loops over multi-dimensional arrays. For example, a simple 2D Laplacian stencil update in C may be expressed as:
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+    for (int j = 1; j < jmax+1; j++) {
+      for (int i = 1; i < imax+1; i++) {
+        Anew[j][i] = 0.25 * (
+          A[j][i+1] + A[j][i-1] +
+          A[j-1][i] + A[j+1][i]);
+    
+        error = fmax(error, fabs(Anew[j][i] - A[j][i]));
+      }
+    }
+    \end{minted}
+    \caption{An example C kernel showing the discrete Laplacian stencil, adapted from the OPS documentation\cite{ops-tutorial}.}
+    %TC:endignore
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+Although simple, this representation tightly couples the computation with a specific execution strategy (sequential CPU execution in this case). Achieving high performance across different hardware architectures requires rewriting or annotating such loops using backend-specific parallel programming models (e.g. OpenMP, CUDA), leading to reduced portability and increased development effort.
+
+\acrshort{OPS} addresses this challenge by introducing a higher-level abstraction for structured mesh computations. Rather than explicitly expressing parallelism, OPS separates the definition of the computation from its execution on the grid. This is achieved by decomposing the stencil computation into three key components: the iteration space, the data being accessed, and the local computation applied at each grid point.
+
+First, the local stencil operation is extracted into a kernel function:
+
+\begin{code}
+    %TC:ignore
+\begin{minted}{c++}
+void apply_stencil(const ACC<double> &A,
+                   ACC<double> &Anew,
+                   double *error) {
+  Anew(0,0) = 0.25 * (
+      A(1,0) + A(-1,0)
+    + A(0,-1) + A(0,1));
+
+  *error = fmax(*error, fabs(Anew(0,0) - A(0,0)));
+}
+\end{minted}
+    %TC:endignore
+    \caption{A kernel function corresponding to the 2D Laplacian 5-point stencil.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+Here, the computation is expressed relative to the current grid point using stencil offsets, rather than explicit array indexing. This abstraction makes the computation independent of memory layout and iteration order, while still operating over explicitly allocated data buffers. The iteration over the grid is then expressed using the \texttt{ops\_par\_loop} construct:
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+    ops_par_loop(apply_stencil, "apply_stencil",
+        block, 2, interior_range,
+        ops_arg_dat(d_A,    1, S2D_5pt, "double", OPS_READ),
+        ops_arg_dat(d_Anew, 1, S2D_00,  "double", OPS_WRITE),
+        ops_arg_reduce(h_err, 1, "double", OPS_MAX));
+    \end{minted}
+    \caption{An example \texttt{ops\_par\_loop} function call.}
+    %TC:endignore
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+This single call replaces the explicit nested loops. The \texttt{ops\_args} are C struct arguments that contain metadata and raw data pointers. The supported \texttt{ops\_arg}s are as follows:
+\begin{itemize}
+    \item \texttt{ops\_arg\_dat}: The data fields to be read from or written to.
+    \item \texttt{ops\_arg\_reduce}: Specifies a reduction.
+    \item \texttt{ops\_arg\_idx}: Allows the cell indices to be used in the kernel function.
+    \item Constants can also be declared as global, making them accessible within kernel functions.
+\end{itemize}
+
+Crucially, \texttt{ops\_par\_loop} expresses that iterations are independent and may be executed in parallel. The programmer specifies \textit{what} computation should occur, while OPS determines \textit{how} it is executed. To support this abstraction, OPS introduces additional concepts. Structured grids are represented as \texttt{ops\_block}s, while data associated with these grids is stored in \texttt{ops\_dat} objects. Access patterns are described using stencils, which define the relative offsets used in kernel computations. Reductions and global constants are also supported, allowing more complex numerical algorithms to be expressed within the same model.
+
+Once the application is expressed in this form, the OPS source-to-source translator processes the code. It extracts kernel information from \texttt{ops\_par\_loop} calls and generates backend-specific implementations using code templates for parallel programming models such as OpenMP, CUDA, or MPI. This enables performance portability across architectures without requiring changes to the high-level application code.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/2_background/ops-architecture.png}
+    \caption{An illustration of the overall architecture of OPS, modified from an OPS presentation\cite{Mudalige2022EvolvingHPC}.}
+    \label{fig:ops_architecture_old}
+\end{figure}
+
+By abstracting structured mesh computations in this way, OPS provides a clear separation between numerical intent and execution strategy, allowing domain scientists to focus on the formulation of their algorithms while delegating parallelisation and optimisation to the framework.
+
+% \subsection{OPS Translator}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/4_system_architecture/ops-translator-old.png}
+    \caption{An end-to-end data flow diagram of the ops-translator.}
+    \label{fig:ops_architecture}
+\end{figure}
+
+At the time of invoking the source-to-source compiler (\texttt{ops-translator}), the parallel loop function calls have no implementation. The translator goes through each stage shown in Figure~\ref{fig:ops_architecture_old}. In the translation phase, the parallel loop calls are modified by appending the kernel function name to the API call. The essentially specialises each parallel loop call for the specific computation that are specified by the kernel function.
+
+\begin{figure}[H]
+\centering
+
+    %TC:ignore
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{C++}
+    ops_par_loop(
+        apply_stencil, 
+        "apply stencil", block, 
+        2, interior_range,
+        ops_arg_dat(d_A,    1, S2D_5pt, "double", OPS_READ),
+        ops_arg_dat(d_Anew, 1, S2D_00, "double", OPS_WRITE),
+        ops_arg_reduce(h_err, 1, "double", OPS_MAX)
+    );
+
+\end{minted}
+\caption*{(a) An \texttt{ops\_par\_loop} function call}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{c++}
+    ops_par_loop_apply_stencil( 
+        "apply stencil", block, 
+        2, interior_range,
+        ops_arg_dat(d_A,    1, S2D_5pt, "double", OPS_READ),
+        ops_arg_dat(d_Anew, 1, S2D_00, "double", OPS_WRITE),
+        ops_arg_reduce(h_err, 1, "double", OPS_MAX)
+    );
+
+
+\end{minted}
+\caption*{(b) A translated \texttt{ops\_par\_loop} function call}
+\end{minipage}
+\caption{A side-by-side display of the parallel loop call before and after the translation phase.}
+    %TC:endignore
+\label{fig:side-by-side-func}
+\end{figure}
+In the final phase, the compiler outputs an implementation for the parallel loop call in a parallel programming framework, such as OpenMP or CUDA.
+
+\section{Traditional Compiler Design}
+
+Traditional compilers typically employ a single level of intermediate representation (IR), with LLVM IR being the most common. LLVM IR provides a unified, language-independent framework for optimisation and code generation, and was groundbreaking in enabling the generation of highly optimised machine code. It is a low-level CPU-orientated representation designed around a uniform, von Neumann execution model\cite{llvm}. This makes it an excellent target for languages such as C, C++, Rust \cite{rust}, and Swift\cite{swift}.
+
+\begin{figure}[H]
+\centering
+%TC:ignore
+
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{c++}
+
+int add(int a, int b) {
+    return a + b;
+}
+
+\end{minted}
+\caption*{(a) C code}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{llvm}
+define i32 @add(i32 %a, i32 %b) 
+{
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+\end{minted}
+\caption*{(b) LLVM IR}
+\end{minipage}
+
+\caption{A sample C function and its equivalent LLVM IR form.}
+%TC:endignore
+\label{fig:c-by-llvm}
+\end{figure}
+
+In a traditional compiler, the source code is parsed and translated into LLVM IR, after which a series of target-independent and target-specific optimisation passes are applied before generating machine code.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\linewidth]{images/2_background/llvm.png}
+    \caption{Typical compiler workflow using LLVM as a backend.}
+    \label{fig:placeholder}
+\end{figure}
+
+
+\section{Multi-Level Intermediate Representation}
+
+The use of LLVM IR alone presents substantial limitations for modern compilers. LLVM IR represents computation at a level very close to CPU hardware. Many languages that target LLVM, such as Rust, Swift, and Julia, require additional representations that provide a higher level of abstraction and, as a result, these languages have introduced additional IRs to better model language-specific or domain-specific concerns\cite{MLIR_PAPER}.
+
+Relying on a single abstraction level limits the compiler's ability to represent and optimise higher-level semantics. Important structural information present in the source language is often lost early in the compilation process, making domain-specific optimisations more difficult and hindering the reuse  of compilation infrastructure across different problem domains. In addition to this, LLVM IR provides no support for hardware accelerators, such as GPUs, which has resulted in vendor-specific compilers and toolchains for each accelerator architecture.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{images/2_background/mlir.png}
+    \caption{An MLIR-enabled compiler workflow that converts source operations to LLVM through core MLIR dialects.}
+    \label{fig:placeholder}
+\end{figure}
+
+Multi-Level Intermediate Representation (MLIR) addresses these issues by providing a flexible compiler infrastructure that supports multiple levels of IR abstraction\cite{mlir-langref}. As a subproject of LLVM written in C++, MLIR allows the definition of domain-specific IRs and facilitates translation between them through progressive lowering\cite{MLIR_PAPER}. MLIR has been adopted in several open-source projects, including Pytorch\cite{mlir-users} and Tensorflow\cite{MLIR_PAPER}, demonstrating its effectiveness for complex, performance-critical domains.
+
+\subsection{MLIR Dialects}
+
+A core concept in MLIR is the notion of a \textit{dialect}, which represents a specific intermediate representation composed of operations, types, and semantics tailored to a specific domain or level of abstraction\cite{mlir-langref}. Dialects allow compiler developers to model high-level constructs, such as tensor operations and control flow, before lowering them to a lower-level representation. This extensibility enables different domains and languages to share a common infrastructure while preserving domain-specific semantics. A core concept to note is that valid IR samples can contain operations from multiple different dialects.
+
+MLIR itself provides an \texttt{LLVM} dialect, which models LLVM IR within the dialect framework and enables lowering from higher-level dialects to low-level LLVM IR for code generation. 
+
+\begin{figure}[H]
+\centering
+
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{llvm}
+define i32 @add(i32 %a, i32 %b) {
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+
+\end{minted}
+\caption*{(a) LLVM IR}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{text}
+llvm.func @add(%a: i32, %b: i32) -> i32 {
+  %sum = llvm.add %a, %b : i32
+  llvm.return %sum : i32
+}
+\end{minted}
+\caption*{(b) LLVM Dialect}
+\end{minipage}
+
+\caption{The LLVM IR sample from Figure~\ref{fig:c-by-llvm} and its equivalent LLVM dialect form.}
+\label{fig:side-by-side}
+\end{figure}
+
+% \subsection{Core MLIR Dialects}
+
+MLIR provides core dialects that form a foundational layer for representing computation, control flow, and memory in a composable way. These serve as building blocks for higher-level and domain-specific dialects.
+
+The \texttt{arith} dialect defines basic arithmetic and logical operations over primitive types, such as addition, multiplication, and comparisons. 
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+  %sum = arith.addi %x, %y : i32
+  %prod = arith.muli %x, %y : i32
+  %is_equal = arith.cmpi eq, %x, %y : i32
+  %result = arith.select %is_equal, %sum, %prod : i32
+    \end{minted}
+    %TC:endignore
+    \caption{Arithmetic operations and conditional selection in MLIR.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+The \texttt{scf} dialect provides structured control flow constructs such as loops and conditionals, enabling high-level reasoning and easier transformation than unstructured branches, like in LLVM IR.
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+  %0 = arith.constant 0 : i32
+  %sum = scf.for %i = %0 to %n step 1 iter_args(%acc = %0) -> i32 {
+    %next = arith.addi %acc, %i : i32
+    scf.yield %next : i32
+  }
+    \end{minted}
+    %TC:endignore
+    \caption{Structured loop using \texttt{scf.for}.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+The \texttt{memref} dialect models multi-dimensional memory buffers with explicit allocation and access operations, supporting structured and optimisable memory management.
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+  %0 = memref.alloc() : memref<4x4xf32>
+  scf.for %i = 0 to 4 step 1 {
+    scf.for %j = 0 to 4 step 1 {
+      %val = arith.addf %c0, %c1 : f32
+      memref.store %val, %0[%i, %j] : memref<4x4xf32>
+    }
+  }
+    \end{minted}
+    %TC:endignore
+    \caption{Memory allocation and access using \texttt{memref}.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+The \texttt{func} dialect defines function-level structure in MLIR, including function declarations, arguments, return values, and call operations. It serves as the primary abstraction for representing program entry points and modular computation, allowing transformations to operate at the level of whole functions while remaining independent of specific backend calling conventions.
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{text}
+  func.func @add_and_square(%x: i32, %y: i32) -> i32 {
+    %sum = arith.addi %x, %y : i32
+    %result = arith.muli %sum, %sum : i32
+    func.return %result : i32
+  }
+    \end{minted}
+    %TC:endignore
+    \caption{Function definition using the \texttt{func} dialect.}
+    \label{listing:func-dialect-example}
+\end{code}
+
+% \subsection{Progressive Lowering}
+
+MLIR supports progressive lowering, where IR is transformed through a sequence of dialects, each representing a lower or more concrete level of abstraction\cite{mlir-toy-tutorial}. Rather than lowering directly from a high-level representation to LLVM IR, transformations can be applied incrementally, enabling more targeted optimisations and analysis at each stage. This approach improves modularity in compiler design and makes complex compilation pipelines easier to reason about and extend. Lowering makes MLIR especially useful for complex compilation pipelines, such as machine learning and heterogeneous hardware targets. 
+
+\section{xDSL}
+
+While MLIR provides a powerful and flexible compiler infrastructure, it is not without limitations. In particular, it is primarily optimised for compilation performance and execution efficiency, which can limit its suitability as a platform for rapid prototyping~\cite{xDSL_paper}. Effective use of MLIR typically requires proficiency in C++ and familiarity with the LLVM ecosystem, in addition to managing relatively expensive development and recompilation cycles\cite{xDSL_paper}. These constraints can be hard to justify in contexts such as teaching and early-stage research.
+
+To address these challenges, xDSL was introduced alongside the concept of \textit{sidekick compiler frameworks}. A sidekick framework is a lightweight, interoperable system that can operate independently or alongside more established compiler frameworks. Rather than forming tightly integrated systems, these frameworks are intentionally loosely coupled, enabling flexible composition. They share fundamental compilation concepts, such as \acrlong{SSA} form and progressive lowering, allowing them to reason about programs in compatible ways. Interoperability is achieved through standardised textual IR formats and declarative IR definitions, enabling \acrshort{IR}s to be exchanged and manipulated across different systems\cite{xDSL_paper}. 
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\linewidth]{images/2_background/sidekick.png}
+    %TC:ignore
+    \caption{Representation showing possible different data flows of IR between xDSL and MLIR.}
+    %TC:endignore
+    \label{fig:placeholder}
+\end{figure}
+
+xDSL complements MLIR by providing a Python-native environment for defining IRs and transformation passes, lowering the barrier to compiler experimentation. Through a shared textual IR representation and IR definition language, xDSL supports bidirectional interoperability with MLIR. It can be used independently for rapid prototyping or integrated into an MLIR-based pipeline, enabling a workflow in which ideas are developed in xDSL before being transferred to MLIR for performance-orientated refinement.
+
+xDSL has been applied across several use cases, including teaching and DSL compilation. In particular, it provides an effective platform for prototyping MLIR features and designing DSL compilers. In the interest of OPS, xDSL provides a stencil dialect for modelling stencil computations. This particular lowering pathway interoperates with MLIR and is described in more detail in Section~\ref{sec:shared-stack}.
+
+
+\section{A Shared Compilation Stack for Stencil DSLs}
+\label{sec:shared-stack}
+
+A 2024 paper, ``A shared compilation stack for distributed-memory parallelism in stencil DSLs", proposed a unified approach to compiling stencil-based domain-specific languages. The authors observed that DSL development is often siloed, with similar abstractions and optimisations being reimplemented across multiple compilers. This is demonstrated through projects such as the Open Earth Compiler\cite{OpenEarthCompiler}, Devito\cite{devito}, and PSyclone\cite{psyclone}, which all target stencil computations and independently implement concepts such as loop optimisations, parallelisation, and distributed-memory communication\cite{SharedStackStencil}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{images/2_background/xdsl.png}
+    \caption{Illustration of the current xDSL stencil dialect and its lowering to LLVM through core MLIR dialects.}
+    \label{fig:stencil-lower}
+\end{figure}
+
+Devito is a Python-based embedded DSL and compiler framework that automates finite-difference methods, with applications in seismic inversion and medical imaging~\cite{devito}. PSyclone is designed to support weather, climate, and ocean simulation codes\cite{psyclone}. Both DSLs work differently than OPS: Devito allows users to express their problem in mathematical notation and the compiler generates the derived stencil code; PSyclone requires users to write Fortran kernels separated into algorithm and kernel layers, from which parallel execution and iteration logic is generated. Concisely, both DSLs rely on value semantic declaration of how a stencil computation is specified. OPS instead requires the user to allocate buffers to represent the stencil fields in, so it can be considered buffer-semantic instead of value-semantic. 
+
+The Open Earth Compiler is an infrastructure tool, rather than a DSL, that contains a stencil-based IR\cite{OpenEarthCompiler} which supports the lowering of stencil concepts to the MLIR framework. This dialect was subsequently adopted into xDSL and extended to support the requirements of Devito and PSyclone. Using this stencil dialect, prototype implementations of both DSLs were developed. The performance results were reported to be ``fairly comparable - sometimes faster, sometimes a little slower - than the existing bespoke DSL compilers"\cite{edi-stencil}, demonstrating the viability of a shared compilation infrastructure.
+
+% Mention two forms - value semantic and buffer semantic
+\subsubsection{The xDSL Stencil Dialect}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/3_related_work/stencil_dialect.png}
+    \caption{A sample snippet of 2D laplace stencil represented in the stencil dialect.}
+    \label{fig:stencil-dialect}
+\end{figure}
+
+The stencil dialect provides an intermediate representation for expressing stencil computations in a structured and optimisable form. It supports two execution models: \textit{value semantics} and \textit{buffer semantics}, which offer differing memory ownership semantics.
+
+The dialect defines a set of core types and operations, summarised below (adapted from~\cite{SharedStackStencil}):
+
+\begin{itemize}
+    \item \textbf{stencil.field} represents a memory buffer from which stencil input values are  loaded or to which results are written.
+    \item \textbf{stencil.temp} represents temporary stencil values used during computation.
+    \item \textbf{stencil.apply} defines a stencil computation over one or more inputs, producing output values.
+    \item \textbf{stencil.access} reads a value from a stencil input using an offset value relative to the current position.
+    \item \textbf{stencil.load} loads data from a \texttt{stencil.field} into a \texttt{stencil.temp}.
+    \item \textbf{stencil.store} writes computed values to a \texttt{stencil.field}.
+    \item \textbf{stencil.return} terminates a stencil computation and returns the result of the stencil operation.
+\end{itemize}
+
+The idiomatic way to use the stencil dialect is to take a value-semantic definition of a stencil computation, and create IR using the stencil dialect in its value-semantic form. A bufferization pass can then be ran, which materialises buffer memory for results to be stored to, and converts the stencil dialect to be in buffer-semantic form.
+
+\subsubsection{Value Semantic Form}
+
+In the value semantic form, computations operate on \texttt{stencil.temp} values, which represent abstract data rather than concrete memory buffers. The \texttt{stencil.apply} operation returns its results using the \texttt{->} syntax, allowing the compiler to treat values as purely symbolic. This abstraction enables optimisations such as stencil fusion and reordering, as no explicit memory allocation or data movement is required. Both Devito and PSyclone match this value-semantic abstraction level. 
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}[fontsize=\small]{c++}
+%4 = stencil.load %2 : !stencil.field<[-4,68]x[-4,68]x[-4,68]xf64> -> 
+    !stencil.temp<[0,64]x[0,64]x[0,64]xf64>  
+
+%5 = stencil.apply(%6 = %4 : !stencil.temp<[0,64]x[0,64]x[0,64]xf64>) ->
+    (!stencil.temp<[0,64]x[0,64]x[0,64]xf64>) 
+{  
+    %7 = stencil.access %6[0, 0, 0] : 
+        !stencil.temp<[0,64]x[0,64]x[0,64]xf64>  
+    %8 = stencil.store_result %7 : !stencil.result<f64>  
+    stencil.return %8 : !stencil.result<f64>  
+}
+    \end{minted}
+    %TC:endignore
+    \caption{Example of the stencil dialect in value semantic form.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+
+\subsubsection{Buffer Semantic Form}
+
+In contrast, the buffer semantic form operates directly on \texttt{stencil.field} types, which correspond to concrete memory buffers. The \texttt{stencil.apply} operation writes results to output fields using the \texttt{outs} syntax, making data movement and storage explicit. This matches the buffer-semantic description of OPS, as memory buffers are preallocated before the stencil parallel loop abstraction.
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}[fontsize=\small]{c++}
+stencil.apply(%6 = %0 : !stencil.field<[-4,68]x[-4,68]x[-4,68]xf64>) 
+    outs (%1 : !stencil.field<[-4,68]x[-4,68]x[-4,68]xf64>) 
+{  
+    %7 = stencil.access %6[0, 0, 0] : 
+        !stencil.field<[-4,68]x[-4,68]x[-4,68]xf64>  
+    %8 = stencil.store_result %7 : !stencil.result<f64>  
+    stencil.return %8 : !stencil.result<f64>  
+} to <[0, 0, 0], [64, 64, 64]>
+    \end{minted}
+    %TC:endignore
+    \caption{Example of the stencil dialect in buffer semantic form.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+

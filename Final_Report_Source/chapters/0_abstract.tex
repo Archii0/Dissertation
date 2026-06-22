@@ -1,0 +1,41 @@
+% \vspace*{\fill}
+\begin{abstract}
+
+% Stencil computations are widely used in scientific computing applications such as fluid dynamics, image processing, and seismic imaging, and require efficient execution across heterogeneous hardware architectures. Domain-specific languages (DSLs) address this challenge by providing higher-level abstractions that improve productivity while enabling performance portability. Modern compiler infrastructures such as MLIR and xDSL enable the construction of extensible, multi-level compilation pipelines through reusable intermediate representations and systematic lowering.
+
+% However, an existing stencil compilation stack has only been developed for high-level DSLs based on mathematical formulations, with limited support for lower-level stencil DSLs that expose explicit memory structures and operate closer to buffer-based semantics. This work addresses this gap by presenting an IR-based compilation pipeline for the OPS DSL, a lower-level stencil language for expressing computations over structured meshes.
+
+% The proposed approach is built on an experimental xDSL stencil compiler stack and introduces an OPS-specific compiler dialect within a multi-level IR framework. This is combined with a structured lowering pipeline that translates OPS programs into hardware-specific representations using composable xDSL and MLIR transformations. The framework is further extended with support for structured reduction operations over stencil fields.
+
+% The resulting pipeline produces numerically equivalent results to the original OPS implementation across sequential CPU and OpenMP executions, demonstrating correctness. It is additionally extended towards GPU code generation, establishing a foundation for heterogeneous execution, although full GPU support is currently limited by backend constraints. While performance does not yet match the original implementation, the results demonstrate the viability of the approach and highlight opportunities for future optimisation.
+
+Stencil computations are widely used in scientific computing applications such as fluid dynamics, image processing, and seismic imaging, and require efficient execution across heterogeneous hardware architectures. Domain-specific languages (DSLs) address this challenge by providing higher-level abstractions that improve productivity while enabling performance portability. Modern compiler infrastructures such as MLIR and xDSL enable the construction of extensible, multi-level compilation pipelines through reusable intermediate representations and systematic lowering.
+
+This work develops an IR-based compilation pipeline for the OPS DSL. It is built on the experimental xDSL stencil compiler stack and introduces an OPS-specific compiler dialect within a multi-level IR framework. This is combined with a structured lowering pipeline that translates OPS programs into hardware-specific representations using composable xDSL and MLIR transformations. The framework is further extended with support for structured reduction operations over stencil fields. This is the first MLIR-based lowering compiler pipeline for the OPS DSL.
+
+The resulting pipeline produces numerically equivalent results to the original OPS implementation across sequential CPU and OpenMP executions, demonstrating correctness. It is additionally extended towards GPU code generation, establishing a foundation for lowering to heterogeneous execution, mapping out a path for full GPU support. The work benchmarks and compares performance against code generated using OPS’s existing source-to-source translation framework, highlighting opportunities for future optimisation.
+
+    \textbf{Keywords:} \textit{\acrfull{HPC}}, 
+    \textit{Compiler Design},
+    \textit{Stencil Computations},
+    \textit{\acrfull{IR}},
+    \textit{\acrfull{DSL}},
+    \textit{xDSL},
+    \textit{\acrfull{MLIR}}
+\end{abstract}
+
+\vspace*{\fill}
+\thispagestyle{empty}
+\begin{center}
+    \textbf{Acknowledgements}
+\end{center}
+
+
+I would first like to thank my supervisor, Dr Gihan Mudalige, for his support and guidance throughout this project. I am also grateful to his PhD student Prakanth Thilakaraj for his advice and assistance during the development of this work.
+
+Secondly, I would like to thank the xDSL open source community for their interest in this project and for the guidance and feedback provided along the way.
+
+% Finally, I would like to thank Joseph Moore, a PhD student at the University of Bristol, for the opportunity to compete at the ISC Student Cluster Competition 2025. This experience helped me discover my passion for high-performance computing and played a significant role in my final year project selection.
+
+This work is dedicated to Spot, my childhood sheepdog, who passed away during the writing of this dissertation. Despite his lack of enthusiasm for chasing sheep, his companionship meant a great deal to me.
+\vspace*{\fill}

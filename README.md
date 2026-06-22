@@ -24,6 +24,13 @@ The second is fork of xDSL: [xDSL Fork](https://github.com/Archii0/xdsl)
 
 My upstreamed work into xDSL can be seen in the [xDSL Repository](https://github.com/xdslproject/xdsl)
 
+## Performance Improvements
+
+If you actually took the time to read through my report (thank you) you will realise that the performance results of my solution are not nice to look at. This work was improved after the final report submission, and giving performance results that beat the original OPS solution.
+
+This can be found in the `Performance_Update.pdf` file.
+
+
 ## Credits
 
 The title page used in the dissertation final report is credited to Edmund Goodman, whose own dissertation [can be found here](https://github.com/EdmundGoodman/rust-in-hpc/tree/main).

@@ -1,0 +1,235 @@
+\appendix
+
+\chapter{Source Code}
+
+\section{Code Repositories}
+
+Two primary repositories were developed and used throughout this project, reflecting different stages of experimentation and integration.
+
+The following repository contains early experimentation with stencil dialect lowering and isolated compiler transformations. This was primarily used to prototype ideas and validate design decisions before integration into the full pipeline:\\
+\url{https://github.com/Archii0/stencil-lowering}
+
+The complete end-to-end IR-based compilation pipeline is implemented within a fork of the OPS repository. This repository integrates all components of the system, including parsing, IR generation, and lowering passes. \textbf{The accompanying README provides detailed guidance on the specific contributions made as part of this project}, including \textbf{full IR samples from lowering}:\\
+\url{https://github.com/Archii0/OPS-xDSL-MLIR}
+
+For the project to work, it must have a local dependency on this xDSL fork that has all necessary changes in it:\\
+\url{https://github.com/Archii0/xdsl}
+
+\section{Open Source Contributions}
+
+A key outcome of this project was the contribution of new functionality to the xDSL compiler framework. These contributions extend the stencil dialect and improve its usability within modern compiler pipelines.
+
+The following pull request introduces updates to modernise the stencil dialect, including the deprecation of outdated usage patterns and alignment with current xDSL design practices:\\
+\url{https://github.com/xdslproject/xdsl/pull/5741}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{images/8_appendix/PR2.png}
+    \caption{xDSL pull request \#5741 introducing modernisation of the stencil dialect.}
+    \label{fig:placeholder}
+\end{figure}
+Support for reduction operations was added through the introduction of \texttt{stencil.reduce} and \texttt{stencil.yield}, enabling more expressive stencil computations within the IR:\\
+\url{https://github.com/xdslproject/xdsl/pull/5784}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{images/8_appendix/PR1.png}
+    \caption{xDSL pull request \#5784 adding support for reduction semantics in the stencil dialect.}
+    \label{fig:placeholder}
+\end{figure}
+
+Further work, including the integration of these operations into lowering passes, is implemented in the following pull request. Due to its size and scope, this contribution is in the process of being refactored into smaller, reviewable changes prior to acceptance:\\
+\url{https://github.com/xdslproject/xdsl/pull/5731}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{images/8_appendix/PR3.png}
+    \caption{xDSL pull request \#5731 extending stencil reduction support into lowering passes.}
+    \label{fig:placeholder}
+\end{figure}
+
+
+\chapter{Test Scripts}
+
+\section{OPS Sequential Script}
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+#!/bin/bash
+#SBATCH --job-name=laplace
+#SBATCH --partition=gpu
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --mem=16G
+#SBATCH --gres=gpu:1
+#SBATCH --time=03:00:00
+#SBATCH --output=results/ops/laplace-seq.out
+
+module load compiler/GCCcore/12.3.0 \
+       lang/Python/3.11.3-GCCcore-12.3.0 \
+       CMake/3.26.3-GCCcore-12.3.0
+
+export OPS_INSTALL_PATH="$SHARE/ops-xdsl-mlir/OPS/ops/"
+export OPS_COMPILER=gnu
+
+cd OPS/appbuild/laplace2d_tutorial/step7
+
+srun ./laplace2d_seq
+    \end{minted}
+    %TC:endignore
+    \caption{OPS sequential test script.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+\section{OPS OpenMP Script}
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+#!/bin/bash
+#SBATCH --job-name=laplace
+#SBATCH --partition=gpu
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=5
+#SBATCH --mem=16G
+#SBATCH --gres=gpu:1
+#SBATCH --time=03:00:00
+#SBATCH --output=results/ops/laplace-openmp.out
+
+module load compiler/GCCcore/12.3.0 \
+       lang/Python/3.11.3-GCCcore-12.3.0 \
+       CMake/3.26.3-GCCcore-12.3.0
+
+export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+
+export OPS_INSTALL_PATH="$SHARE/ops-xdsl-mlir/OPS/ops/"
+export OPS_COMPILER=gnu
+
+cd OPS/appbuild/laplace2d_tutorial/step7
+
+srun ./laplace2d_openmp
+    \end{minted}
+    %TC:endignore
+    \caption{OPS sequential test script.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+\pagebreak
+
+\section{IR-Based Pipeline Sequential Script}
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+#!/bin/bash
+#SBATCH --job-name=laplace-seq
+#SBATCH --partition=gpu
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --mem=16G
+#SBATCH --gres=gpu:1
+#SBATCH --time=03:00:00
+#SBATCH --output=results/ir/laplace-seq.out
+
+cd xdsl-version/OPS-xDSL-MLIR/ops_translator
+source ops_venv/bin/activate
+
+export OPS_INSTALL_PATH="$SHARE/ops-xdsl-mlir/OPS/ops/"
+
+uv run ops-translator -I $SHARE/ops-xdsl-mlir/xdsl-version/OPS-xDSL-MLIR/ops/c/include/ --file_paths ../apps-new/c/laplace2d/laplace2d.cpp -s seq
+
+cd ../apps-new/c/laplace2d
+
+module load Clang/18.1.8-GCCcore-13.3.0
+
+make clean
+make seq
+
+./program
+    \end{minted}
+    %TC:endignore
+    \caption{IR-based pipeline sequential test script.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+\pagebreak
+\section{IR-Based Pipeline OpenMP Script}
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+#!/bin/bash
+#SBATCH --job-name=laplace-omp
+#SBATCH --partition=gpu
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=5
+#SBATCH --mem=16G
+#SBATCH --gres=gpu:1
+#SBATCH --time=03:00:00
+#SBATCH --output=results/ir/laplace-omp.out
+
+export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+
+cd xdsl-version/OPS-xDSL-MLIR/ops_translator
+source ops_venv/bin/activate
+
+export OPS_INSTALL_PATH="$SHARE/ops-xdsl-mlir/OPS/ops/"
+
+uv run ops-translator -I $SHARE/ops-xdsl-mlir/xdsl-version/OPS-xDSL-MLIR/ops/c/include/ --file_paths ../apps-new/c/laplace2d/laplace2d.cpp -s openmp
+
+cd ../apps-new/c/laplace2d
+
+module load Clang/18.1.8-GCCcore-13.3.0
+
+make clean
+make openmp
+
+./program
+    \end{minted}
+    %TC:endignore
+    \caption{IR-based pipeline OpenMP test script.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+
+\pagebreak
+\section{MLIR Build Script with Python Bindings}
+
+\begin{code}
+    %TC:ignore
+    \begin{minted}{c++}
+#!/bin/bash
+#SBATCH --job-name=mlir_build
+#SBATCH --partition=compute
+#SBATCH --nodes=1
+#SBATCH --ntasks=16 
+#SBATCH --mem=16G
+#SBATCH --time=03:00:00
+#SBATCH --output=build_mlir.out
+
+module load Ninja/1.13.0-GCCcore-14.3.0 \
+        Python/3.13.5-GCCcore-14.3.0 \
+        CMake/4.0.3-GCCcore-14.3.0
+
+pip install nanobind
+
+cd llvm-project
+mkdir -p build
+cd build
+
+cmake -G Ninja ../llvm \
+   -DLLVM_ENABLE_PROJECTS=mlir \
+   -DMLIR_ENABLE_BINDINGS_PYTHON=ON \
+   -DPython3_EXECUTABLE=$(which python) \
+   -DLLVM_BUILD_EXAMPLES=ON \
+   -DLLVM_TARGETS_TO_BUILD="Native;NVPTX;AMDGPU" \
+   -DCMAKE_BUILD_TYPE=Release \
+   -DLLVM_ENABLE_ASSERTIONS=ON
+
+cmake --build . --target check-mlir -j $(nproc)
+    \end{minted}
+    %TC:endignore
+    \caption{MLIR build script.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}

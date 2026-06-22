@@ -1,0 +1,56 @@
+\documentclass[a4paper,12pt]{report}
+% \documentclass[a4paper,fleqn,twoside,12pt]{report}
+
+\input{utils/preamble.tex}
+\input{utils/acronyms.tex}
+
+\author{Archie Dascombe}
+\yearofstudy{3\textsuperscript{rd}}
+\title{An IR-Centric Code Generation Framework for the OPS DSL using xDSL and MLIR}
+\supervisor{Dr Gihan Mudalige}
+
+%%%%%%%%%%%%%%%%%%%%
+
+% https://warwick.ac.uk/fac/sci/dcs/teaching/material/cs310/components/final/format/
+% https://warwick.ac.uk/fac/sci/dcs/teaching/material/cs310/components/final/marking/technical
+% https://warwick.ac.uk/fac/sci/dcs/teaching/material/cs310/components/final/marking/communication
+% page margins for printing (https://warwick.ac.uk/services/warwickprint/printing/printing-a4-a3/)
+
+\begin{document}
+
+%TC:ignore
+\pagenumbering{gobble}
+\input{utils/titlepage.tex}
+\input{chapters/0_abstract.tex}
+
+\pagestyle{plain}
+\newpage
+\pagenumbering{roman}
+
+\tableofcontents
+\printglossary[type=\acronymtype,title={List of Abbreviations}]
+\addcontentsline{toc}{chapter}{List of Abbreviations}
+\listoffigures
+\listoftables
+\listoflistings
+\addcontentsline{toc}{chapter}{List of Listings}
+\newpage
+%TC:endignore
+
+\pagenumbering{arabic}
+\input{chapters/1_introduction}
+\input{chapters/2_background}
+\input{chapters/3_design_impl}
+\input{chapters/4_lowering_strategy}
+\input{chapters/5_evaluation}
+\input{chapters/6_conclusions}
+
+%TC:ignore
+% https://tex.stackexchange.com/questions/67444/doi-in-ieeetran-bibliography
+\bibliographystyle{IEEEtran_DOI.bst}
+\bibliography{bibliography}
+
+\input{chapters/7_appendix}
+%TC:endignore
+
+\end{document}

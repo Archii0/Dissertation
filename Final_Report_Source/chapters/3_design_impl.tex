@@ -1,0 +1,367 @@
+\chapter{Design and Implementation}
+\label{ch:design}
+
+\section{Overall Approach}
+
+The \texttt{ops\_par\_loop} API is the main abstraction that allows developers to specify stencil operations. Instead of generating the implementation of these API calls using a parallel programming framework, the \texttt{ops-translator} should instead build the implementation in IR. To connect the IR implementation to the C/C++ source files, we can leverage the C \acrfull{ABI}. 
+
+The C ABI defines the low-level conventions that govern function calls, including argument passing, return values, and data layout. After building the IR using the stencil dialect, we can utilise the lowering shown in Figure~\ref{fig:stencil-lower} to form LLVM IR. By ensuring that both the C/C++ source and the generated LLVM IR conform to the same ABI, we can compile them separately into object files and link them together. In this way, functions declared in the original OPS source can be connected to their LLVM IR implementation via the linker resolving the symbol and connecting the call site to the implementation.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1\linewidth]{images/4_system_architecture/overall-design.png}
+    \caption{Overall compilation design.}
+    \label{fig:placeholder}
+\end{figure}
+
+
+\begin{figure}[H]
+\centering
+
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{C++}
+// C source file
+
+...
+
+ops_par_loop_set_zero(
+    "set zero", block,
+    dims, full_range,
+    ops_arg_dat(d_A, 1, S2D_00, "double", OPS_WRITE)
+);
+
+...
+
+\end{minted}
+\caption*{(a) An ops\_par\_loop function call}
+\end{minipage}
+\hfill
+\begin{minipage}{0.48\textwidth}
+\begin{minted}{text}
+// LLVM IR file
+
+llvm.func @ops_par_loop_set_zero 
+    (%kernel_name: !llvm.ptr, 
+     %block: !llvm.ptr  
+     %dims: i32, 
+     %range: !llvm.ptr, 
+     %ops_arg: ...) {
+  
+    // Stencil computation here
+
+    llvm.return
+}
+\end{minted}
+\caption*{(b) LLVM IR function definition}
+\end{minipage}
+
+\caption{An example parallel loop function call, and its corresponding function signature modelled in LLVM IR.}
+\label{fig:side-by-side-func}
+\end{figure}
+
+
+\subsection{IR-Aware Translator Architecture}
+
+The updated \texttt{ops-translator} design is mainly the same as in Figure~\ref{fig:ops_architecture}. The key distinctions are the removal of formal scheme templates, as the usage of Jinja is replaced by xDSL and MLIR in the code generation phase. 
+ 
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/4_system_architecture/ops-translater-1.png}
+    \caption{A data flow diagram for the proposed ops-translator pipeline.}
+    \label{fig:ops_architecture_1}
+\end{figure}
+
+Instead of using Jinja to fill templates with the kernel details for a certain backend, we instead convert the extracted kernel details into the OPS dialect and lower through the stencil dialect to LLVM IR.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{images/4_system_architecture/ops-translater-2.png}
+    \caption{A decomposition of the code generation phase in Figure~\ref{fig:ops_architecture_1}.}
+    \label{fig:ops_architecture_2}
+\end{figure}
+
+
+\section{OPS Dialect Design}
+
+The OPS dialect is designed as an intermediate representation that captures the semantics of the \texttt{ops\_par\_loop} abstraction in a form suitable for progressive lowering to the stencil dialect. The dialect is implemented using xDSL's IRDL (Intermediate Representation Definition Language). Rather than directly translating OPS constructs into stencil-level operations, the dialect introduces a structured representation that separates concerns such as loop structure, data access, and computation in OPS-level semantics. This enables a staged lowering process in which high-level OPS constructs are preserved initially and only resolved into concrete memory and stencil operations at a later stage.
+
+\subsection{Parallel Loop Operation}
+\label{ssec:par-loop-op}
+At the core of the dialect is the \texttt{ops.par\_loop} operation, which represents a parallel iteration over a structured domain. 
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c++}
+"ops.par_loop"(
+    %name, %block, %dim, %range, %ops_arg1, %ops_arg2, %ops_arg3
+) {operandSegmentSizes = array<i32: 1, 1, 1, 1, 2, 0, 1>} : 
+(!llvm.ptr, !llvm.ptr, i32, !llvm.ptr, !llvm.ptr, !llvm.ptr, 
+!llvm.ptr) -> ()
+    \end{minted}
+    \caption{An example \texttt{ops.par\_loop} operation.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+This operation encapsulates the parallel loop arguments, such as iteration range, dimensionality, and associated data arguments. This design mirrors the role of \texttt{ops\_par\_loop} in OPS, but elevates it into an explicit IR construct that can be analysed and transformed.
+
+\subsection{Data Extraction Operations}
+\label{ssec-extraction-ops}
+
+A key design decision is the explicit modelling of data extraction through a sequence of intermediate operations. OPS arguments are passed as pointers to structs in C/C++. Operations such as \texttt{ops.extract\_arg}, \texttt{ops.extract\_arg\_dat}, and \\ \texttt{ops.extract\_arg\_dat\_data} progressively refine these pointer values, exposing the underlying struct data structures and ultimately yielding the raw mesh data pointers. These are then converted into higher-level abstractions using operations such as \texttt{ops.ptr\_to\_memref} and \texttt{ops.memref\_to\_field}, which bridge from low-level memory representations to structured stencil fields. This staged extraction isolates ABI-dependent details early in the lowering process, allowing subsequent transformations to operate on more structured and semantically meaningful representations.
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c++}
+%arg = "ops.extract_arg"(%ops_arg1) : (!llvm.ptr) -> 
+    !llvm.struct<"struct.ops_arg", (...)>
+    
+%dat = "ops.extract_arg_dat"(%arg) : 
+    (!llvm.struct<"struct.ops_arg", (...)>) -> 
+    !llvm.struct<"struct.ops_dat", (...)>
+    
+%data_ptr = "ops.extract_arg_dat_data"(%dat) : 
+    (!llvm.struct<"struct.ops_dat", 
+    (...)>) -> !llvm.ptr
+    
+%data_ref = "ops.ptr_to_memref"(%data_ptr) : (!llvm.ptr) -> 
+    memref<8x1xf64>
+
+%data_field = "ops.memref_to_field"(%data_ref) : (memref<8x1xf64>) 
+    -> !stencil.field<[0,8]x[0,8]xf64>
+    \end{minted}
+    \caption{Example usage of the data extraction operations in the OPS dialect.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+\subsection{Compute Operation}
+\label{ssec:compute-op}
+
+The computation itself is represented using the \texttt{ops.compute} operation, which serves as a placeholder for stencil computation. This operation encapsulates the kernel logic and operates over stencil fields rather than raw pointers. By deferring the interpretation of this computation, the dialect maintains a high-level view of the stencil operation, which can later be lowered to \texttt{stencil.apply} and related constructs.
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c++}
+"ops.compute"(%data_field, %data_field_1, %reduction_data_ptr) : (
+    !stencil.field<[0,8]x[0,8]xf64>, 
+    !stencil.field<[0,8]x[0,8]xf64>, 
+    !llvm.ptr
+) -> ()
+    \end{minted}
+    \caption{An example of the \texttt{ops.compute} operation.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+Finally, the dialect provides explicit support for retrieving the current cell indices through the \texttt{ops.get\_index} operation. This enables the representation of iteration-space coordinates in a way that is compatible with stencil-based abstractions. Together, these components form a dialect that cleanly separates OPS-specific concerns from lower-level implementation details, while providing a clear pathway for lowering into the stencil dialect and beyond.
+
+When lowering the OPS dialect to the stencil dialect, the IR is formed directly in the buffer-semantic form, which is a new usage pattern. This is because OPS requires the user to allocate buffer memory to represent and store the stencil fields in, the memory is already allocated before the parallel loop abstraction is invoked. This is a key difference from the other discussed DSLs in Section~\ref{sec:shared-stack}.
+\subsection{Stencil Dialect}
+
+At the start of this project, the xDSL stencil dialect lacked support for reduction operations and retrieving the index of the current grid cell. Index retrieval was handled in the OPS dialect via the \texttt{ops.get\_index} operation, briefly mentioned prior. To support reductions, a new \texttt{stencil.reduce} operation was implemented, closely following the design of the \texttt{scf.reduce} operation. In addition, a \texttt{stencil.yield} operation was introduced as a terminator for reduction bodies. This differs from the existing \texttt{stencil.return}, which supports returning multiple values through an unroll factor, whereas \texttt{stencil.yield} returns only a single value.
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c++}
+stencil.reduce %14 init %15 {
+^bb0(%16: f64, %17: f64):
+    %18 = arith.maximumf %16, %17 : f64
+    stencil.yield %18 : f64
+} : f64
+    \end{minted}
+    \caption{A sample \texttt{stencil.reduce} operation.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+
+% Design Decisions
+The \texttt{stencil.reduce} operation was designed to be consistent with existing MLIR reduction constructs. The reduction body is represented as a region that takes two arguments and returns a combined value. An explicit initial value is required, specified using the \texttt{init} operand, which defines the starting accumulator value (e.g. $0.0$ for summation). Unlike \texttt{stencil.return}, which explicitly produces returned values, \texttt{stencil.reduce} has side-effect semantics, accumulating results into an external location.
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{text}
+stencil.apply(
+    %0 = %ops_arg0 : !stencil.field<[0,8]x[0,8]xf64>, 
+    %1 = %ops_arg1 : !stencil.field<[0,8]x[0,8]xf64>
+) 
+    outs (%ops_arg1 : !stencil.field<[0,8]x[0,8]xf64>) 
+    reductions (%ops_arg2 : memref<f64>) 
+{
+    %2 = stencil.access %0[1, 0] : !stencil.temp<[0,8]x[0,8]xf64>
+    ...
+    %14 = math.absf %13 : f64
+    stencil.reduce %14 init %15 {
+    ^bb0(%16: f64, %17: f64):
+        %18 = arith.cmpf ogt, %16, %17 : f64
+        %19 = arith.select %18, %16, %17 : f64
+        stencil.yield %19 : f64
+    } : f64
+    stencil.return %12 : f64
+} to <[1, 1], [7, 7]>
+    \end{minted}
+    \caption{A \texttt{stencil.apply} operation, showing the reduction result memory reference location in the \texttt{reductions} clause.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+
+Lowering of \texttt{stencil.reduce} to MLIR is implemented in the \texttt{ConvertStencilToLLMLIR} pass. This mainly lowers the \texttt{stencil.apply} operation to an \texttt{scf.parallel} operation, representing iteration over the grid. The lowering pass was modified to support reductions via the following steps:
+\begin{itemize}
+    \item Extracting and materialising the initial (\texttt{init}) value outside the \texttt{scf.parallel} region.
+    \item Lowering the \texttt{stencil.reduce} body into an equivalent \texttt{scf.reduce} region.
+    \item Passing the initial value to the enclosing \texttt{scf.parallel} operation.
+    \item Writing the final reduced value back to the corresponding reduction handle (represented as a \texttt{memref}).
+\end{itemize}
+
+These changes have been contributed to the official xDSL codebase, as explained later in Section~\ref{sec:future-work}.
+
+
+
+\section{Challenges and Resulting Design Decisions}
+
+\subsection{Using Compile Time Information}
+
+The xDSL stencil dialect requires all stencil related information to be known at compile time. This includes mesh dimensions, iteration bounds, element data types, and more. When the OPS source files are parsed, the parser extracts some compile time information. However, this does not include all of the needed information to make a stencil IR sample. The parser has been extended to include grid sizes, loop ranges, halo cell sizes and global OPS constants so that all required information is available at IR construction time.
+
+This has been achieved thorough the addition of a lightweight constant evaluation mechanism, implemented as a \texttt{ConstantEvaluator} class. This evaluator uses the results from \texttt{clanglib} to perform a recursive traversal of the Clang AST, allowing it to resolve integer expressions involving literals, unary operators, binary arithmetic, and references to previously declared constants.
+
+This approach is limited to constant values, to reduce the problem surface with values getting updated throughout the program. In practice, stencil information is constant and unchanged. The implementation deliberately remains conservative: if an expression cannot be resolved safely (e.g. due to grid sizes not being declared as constant), evaluation fails gracefully rather than introducing incorrect assumptions. Example applications have to be minimally modified to declare stencil details as constants for this to work.
+
+\subsection{Loss of Source Code Dynamism}
+
+Moving from source-level code to textual IR generation shifts responsibilities from the system compiler into the pipeline itself. This affects the inherently polymorphic nature of \texttt{ops\_par\_loop\_<kernel name>} functions, which in OPS can operate over different grid sizes and iteration ranges. In the IR-based approach, these variations must be known explicitly at compile time.
+
+One approach to handle differing argument configurations was a dynamic dispatch concept. This entails a single function that would select between implementations at runtime, based on details like the grid size and iteration range. However, this would introduce branching overhead, inhibit inlining, and would be particularly inefficient for stencil applications with frequent loop invocations.
+
+Instead, a monomorphisation (ahead-of-time multi-versioning) strategy was adopted. Separate specialised function versions of each kernel are generated for different argument configurations, similar to C++ template instantiation. Each version is given a unique name, and call sites are updated accordingly to reference the correct function. This avoids runtime overhead and preserves optimisation opportunities. Kernel functions therefore follow the naming scheme \texttt{ops\_par\_loop\_<kernel name>\_<id>}, where configuration IDs are assigned incrementally during IR generation.
+
+\subsection{Translating the Kernel Function to MLIR}
+\label{ssec:specification}
+To generate valid stencil IR, the \texttt{stencil.apply} operation must contain the computation performed at each grid point. This requires translating kernel function bodies into equivalent MLIR representations.
+
+Several approaches were considered. One option was \textit{Polygeist}\cite{polygeist}, which converts C code into polyhedral MLIR. However, it targets older MLIR versions that do not integrate with the current xDSL stack, making it unsuitable. Additionally, its polyhedral focus is not well aligned with the required stencil lowering. Another approach was to convert C/C++ code to ClangIR, and then to core MLIR dialects. The necessary lowering pass for this was found within the ClangIR code base, but as the codebase is still under active upstream development in to the LLVM Project and not yet stable enough for practical use. Both these approaches would also not support converting C code into needed \texttt{stencil.access} operations, which only exist in xDSL and not MLIR.
+
+The chosen approach was to use \texttt{libclang} to parse kernel functions and manually translate operations into IR. Given a kernel referenced in an \texttt{ops\_par\_loop}, this kernel parser component locates the corresponding function definition and parses it with \texttt{libclang} to produce an abstract syntax tree, which provides a structured view of the computation. From this AST, the component identifies supported operations, including input and output datasets based on OPS argument metadata, detecting whether index arguments (\texttt{ops\_arg\_idx}) are used, and recognising reduction variables. C code statements are identified by locating assignment statements within the kernel body. The left-hand side of each assignment determines the write target (i.e. which grid field, reduction variable or local variable is updated), while the right-hand side is recursively analysed to extract all stencil accesses and other expressions. Each expression recognised is translated into its equivalent MLIR (or xDSL stencil) operation equivalent.
+
+While effective, this introduces significant complexity. OPS kernels can use arbitrary C/C++ constructs in the kernel functions, implying an unbounded set of operations that would need to be supported. To make the problem tractable, this work assumes that kernel functions are written in a restricted, “sensible” subset of the language. In the long term, a more formal specification of allowed kernel constructs would be necessary to support robust and complete translation.
+
+\subsection{Bridging the C ABI with MLIR compatibility}
+\label{ssec:c-wrapper}
+
+When linking compiled C/C++ code with MLIR-generated IR, all function calls must conform to the C ABI of the platform. While primitive types have straightforward calling conventions, composite types such as structs are handled in ABI-specific ways. Depending on their size and layout, structs passed by value (such as \texttt{ops\_arg}s) may be split across registers, passed via hidden pointers, or transformed in other non-obvious ways during compilation. These transformations are not visible at the source level but must be matched exactly by the callee. As a result, directly implementing a C function in MLIR that accepts structs by value can lead to mismatches, causing incorrect behaviour or linkage failures.
+
+To address this, the idiomatic MLIR approach is to pass the arguments as pointers to a wrapper function. Pointer arguments have a uniform and well-defined representation in the ABI, avoiding the ambiguity associated with struct passing conventions. Then, once the ABI boundary has been crossed, the data from the pointers is then loaded again using \texttt{llvm.load}, and call a separate implementation function.
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{text}
+// Wrapper function
+llvm.func @_mlir_ciface_fun(%arg0: !llvm.ptr, %arg1: !llvm.ptr) attributes {llvm.emit_c_interface} {
+    %0 = llvm.load %arg1 : !llvm.ptr -> !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)>
+    ...
+    %6 = llvm.call @fun(%1, ...) : (!llvm.ptr, ...) -> !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)>
+    ...
+}
+
+// Actual implementation function
+llvm.func @fun(%arg0: !llvm.ptr, ...) -> !llvm.struct<(ptr, ptr, i64, array<1 x i64>, array<1 x i64>)> attributes {llvm.emit_c_interface} {
+    // Implementation
+}
+    \end{minted}
+    \caption{An IR sample showing MLIR C-wrapper functions. This was taken and modified from an MLIR blog\cite{memory-in-mlir}.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+MLIR provides support for such interoperability through the generation of C-compatible wrapper functions. When using higher-level \texttt{func.func} to declare a function, the \texttt{llvm.emit\_c\_interface} attribute can be used to automatically generate a wrapper that adapts MLIR-level types (such as memrefs) into forms compatible with the C ABI. However, this LLVM attribute does not exist within xDSL. 
+
+As a result, similar logic was implemented manually, building on top of this idea. The translator modifies call sites to declare each passed in argument as in its own scope, so pointers of these variables can be passed into the parallel loop call. The IR contains a `wrapper' function which extracts the required data pointers from within the passed in struct pointers and then these are later passed into an implementation function, as shown later in Figures~\ref{fig:first} and~\ref{fig:second}. This approach enables correct linkage and invocation from C/C++ code.
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c++}
+{
+  int dim = 2;
+  ops_arg temp_arg0 = ops_arg_dat(d_A, 1, S2D_5pt, "double", OPS_READ);
+  ops_arg temp_arg1 = ops_arg_dat(d_Anew, 1, S2D_00, "double", OPS_RW);
+  ops_arg temp_arg2 = ops_arg_reduce(h_error, 1, "double", OPS_MAX);
+  ops_arg temp_arg3 = ops_arg_idx();
+
+  ops_par_loop_demo_kernel_0("demo_kernel", &block, &dim, interior, &temp_arg0, &temp_arg1, &temp_arg2, &temp_arg3);
+}
+    \end{minted}
+    \caption{Example argument extraction and local declaration in the source code, which is done as part of the \texttt{ops-translators} new translation phase.}
+    \label{listing:cpp-ddot-mpi}
+\end{code}
+%TC:endignore
+
+
+\subsection{Lack of Support for Raising LLVM Pointers to Memrefs}
+\label{ssec:ptr-to-memref}
+
+Starting the IR from the C ABI, the arguments are passed in as \texttt{llvm.ptr}s to represent the \texttt{ops\_arg}s. Once the data pointers within these structs are extracted, these pointers must be raised to \texttt{stencil.field} or \texttt{stencil.temp} form to utilise the stencil dialect. The stencil dialect conveniently offers the \texttt{stencil.cast} operation, which converts a \texttt{memref} to a \texttt{stencil.field}. However, the infrastructure needed to convert an LLVM pointer to a \texttt{memref} to allow this conversion was not found within xDSL.
+
+Many approaches were tried to get this to work. The first being trying to use a reinterpret cast to represent the pointer as a memref with the required memory metadata. The second was using the \texttt{ptr\_xdsl} dialect. This is an implementation of the \texttt{ptr} dialect from MLIR, which allows the conversion of other types to and from pointer types. Seemingly this approach should succeed but when lowering the \texttt{ptr\_xdsl} operations to MLIR, this was unsupported due to the naming differences between \texttt{ptr\_xdsl} and \texttt{ptr} dialects.
+
+Instead, this functionality was manually implemented within the OPS dialect. The operation \texttt{ops.ptr\_to\_memref} was designed so that when lowered, the raw LLVM pointer would be wrapped in its memref descriptor struct (as shown in Listing~\ref{listing:memref-struct}), and then the type would be manually casted to a \texttt{memref} using the \path{builtin.unrealized_conversion_cast} operation (seen later in Figure~\ref{fig:memref-cast}). 
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c}
+struct MemRefDescriptor {
+    float *allocated_ptr;   // raw allocation pointer
+    float *aligned_ptr;     // pointer to first element
+    int64_t offset;         // linear offset from aligned_ptr
+    int64_t sizes[N];       // extent of each dimension
+    int64_t strides[N];     // stride of each dimension
+};
+    \end{minted}
+    \caption{C representation of a memref descriptor struct.}
+    \label{listing:memref-struct}
+\end{code}
+%TC:endignore
+
+
+\subsection{False Halos}
+
+% explain that halos are not always treated concretely in OPS
+
+Halo cells are represented in both the OPS framework and the stencil dialect, which are cells along boundaries which are in many cases only required for being read from in neighbour stencil updates. However, both systems have different strictness to computing on halo cells directly. In OPS, a cell can be considered a halo cell, but can still be written to directly in simple stencil operations. Take for example the following kernel function, \texttt{set\_zero}, which is used on halo regions of a mesh to set the initial values of the halo cells. 
+
+%TC:ignore
+\begin{code}
+    \begin{minted}{c++}
+void set_zero(ACC<double> &A) {
+    A(0,0) = 0.0;
+}
+...
+ops_par_loop(set_zero, "set zero", block, 2, full_range,
+    ops_arg_dat(d_Anew, 1, S2D_00, "double", OPS_WRITE)
+);
+    \end{minted}
+    \caption{The \texttt{set\_zero} kernel function from an OPS example application\cite{OPS-APPS}.}
+    \label{listing:set-zero}
+\end{code}
+%TC:endignore
+
+In Listing~\ref{listing:set-zero}, the \texttt{d\_Anew} is a data field declared with a boundary of halo cells on all edges. However, the iteration range (\texttt{full\_range}) specifies the halo cells to be written on directly. In the scope of this stencil operation, these are considered `fake halos' as writing to them directly is allowed. It should be noted that this kernel function would not work if the written value was computed from neighbouring cells, as halo cells do not have neighbours in all directions and would attempt to access memory outside of the  mesh bounds.
+
+In the stencil dialect, a halo cell is never directly written to. This means there are cases when a cell is considered a halo cell in OPS, but not for a specific stencil update using the stencil dialect. These cases had to be automatically detected and accounted for by treating the writeable range as the interior grid size along with the size of the halo regions.
+
+\subsection{Future GPU Lowering}
+\label{ssec:future-gpu}
+
+Lowering to NVIDIA GPUs has been partially implemented and establishes the foundation for future work in this area. This section outlines the current state of GPU lowering and the limitations encountered during development.
+
+During implementation, it was observed that a key MLIR pass in the GPU lowering pipeline (\texttt{convert-parallel-loops-to-gpu}) fails when reduction values are written back to memory locations. The \texttt{scf.parallel} construct represents reductions as SSA values, returning the result of the reduction directly. However, when lowered to a \texttt{gpu.launch} construct, this pattern becomes problematic, as GPU launch operations do not support returning SSA values in the same manner. This limitation is notable given that reductions themselves are supported within the lowering pipeline; the issue arises specifically from the explicit propagation of reduction results as return values.
+
+When reductions are removed from the source program, the pass, along with subsequent lowering stages, executes successfully and produces valid intermediate representation, as shown in Section~\ref{ssec:gpu-lowering}. The final stage of the pipeline involves lowering the generated GPU module IR to an NVIDIA PTX binary. This step is currently not functional, and further investigation into the MLIR GPU backend infrastructure is required for final completion.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{images/gpu.png}
+    \caption{MLIR lowering pathways for different GPU vendors.}
+    \label{fig:placeholder}
+\end{figure}    

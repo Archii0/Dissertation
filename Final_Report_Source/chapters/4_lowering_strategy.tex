@@ -1,0 +1,176 @@
+\chapter{Lowering Pipeline and Passes}
+\label{ch:lowering-strategy}
+
+\section{Compilation Pipeline Overview}
+
+% The full compilation is split into three main stages. The frontend stage takes the extracted OPS source and creates initial IR in the OPS dialect form. The middle level of lowering takes this IR, converts it to the xDSL stencil dialect, and then lowers it to the core MLIR dialects. Finally, the backend stage can utilise the MLIR framework completely, and conditionally lowers the IR to LLVM either for sequential execution, multithreaded execution with OpenMP, or execution on NVIDIA GPUs.
+
+The compilation is divided into three stages. The frontend builds initial OPS dialect IR from the parsed source. The middle stage lowers this IR into the xDSL stencil dialect and then into core MLIR dialects. The backend then uses MLIR to generate LLVM code for sequential, OpenMP, or NVIDIA GPU execution depending on the target. As discussed earlier, the NVIDIA GPU lowering infrastructure is in place, but not currently usable in this prototype. Please note that the IR samples shown in this section have been simplified for readability.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{images/6_lowering_strategy/compilation-overview.png}
+    \caption{Overview of the compilation pipeline stages.}
+    \label{fig:placeholder}
+\end{figure}
+\section{Frontend}
+
+
+\subsection{Generating Initial IR}
+% Diagram of an example OPS par loop call
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram1.png}
+    \caption{Converting source code to the OPS dialect.}
+    \label{fig:first}
+\end{figure}
+The pipeline starts with a given \texttt{ops\_par\_loop} function call and its associated kernel function from the C/C++ source code. The kernel function shown contains the usage of a global OPS const (\texttt{pi}), a reduction variable (\texttt{error}), and access to cell indices (\texttt{idx}).  The IR is generated as a \texttt{func} function definition with an empty body. The arguments are the C parallel loop call arguments but passed as pointers.
+
+% This function is a c-compatible wrapper function (see Section~\ref{ssec:c-wrapper}).
+
+The operations of the OPS dialect are introduced in phases. In phase 1, an \texttt{ops.par\_loop} operation is inserted inside the function body, representing a parallel iteration over a structured domain (see Section~\ref{ssec:par-loop-op}). 
+
+\subsection{Lowering Through OPS Dialect Phases}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram2.png}
+    \caption{Initial OPS dialect lowering.}
+    \label{fig:second}
+\end{figure}
+
+Phase 2 of the OPS dialect is achieved by running the \texttt{LowerParLoopPass} on the IR module. This breaks down the \texttt{ops.par\_loop} operation into two main sections. The first section is the extraction of the required data from the \texttt{ops\_arg}s. This includes the data for the mesh itself, as well as pointers passed in for reduction values to be written to. This is achieved through extraction operations, as explained in Section~\ref{ssec-extraction-ops}. The second section is an implementation function. The is the function that will contain the actual stencil computation. It is generated with the \texttt{ops.compute} operation inside (see Section~\ref{ssec:compute-op}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram3.png}
+    \caption{Mid-level OPS dialect lowering.}
+    \label{fig:placeholder}
+\end{figure}
+
+The compiler pass \texttt{LowerOpsExtractionsPass} is then run on the IR, which lowers almost all of the extraction operations to operations from the \texttt{llvm} dialect. The main operations used are \texttt{llvm.load}, which performs memory reads from a computed pointer address; \texttt{llvm.extractvalue}, which extracts individual elements from aggregate types such as structs or arrays; and \texttt{llvm.getelementptr}, which computes the address of a sub-element within a structured memory object using pointer arithmetic. The only data-related \texttt{ops} dialect instruction that is not lowered at this stage is the \texttt{ops.ptr\_to\_memref} operation, which has its own dedicated lowering pass.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram4.png}
+    \caption{Final OPS dialect lowering.}
+    \label{fig:memref-cast}
+\end{figure}
+
+The final OPS stage is reached by running the \texttt{LowerPtrToMemrefPass} compiler pass. This lowers the \texttt{ops.ptr\_to\_memref} operation to form a fully valid \texttt{memref}, which is casted to a \texttt{stencil.field} type.
+
+% Diagram of the equivalent OPS dialect sample 
+\section{Mid-Level Lowering}
+\subsection{Lowering OPS Dialect to Stencil Dialect}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram5.png}
+    \caption{Lowering from OPS dialect to the buffer-semantic stencil dialect.}
+    \label{fig:placeholder}
+\end{figure}
+
+At this stage in the pipeline, the only OPS dialect construct left is the \texttt{ops.compute} operation. The compiler pass \texttt{LowerComputePass} is ran, which takes this construct and forms the \texttt{stencil.apply} operation with the generated instructions from the kernel function inside. The \texttt{apply} body may contain multiple operations from different dialects, which is valid IR. It must be noted that for every dialect inside this body, each of them must be eventually lowered to LLVM before the final compiling to an object file.
+
+The example IR in Figure~\ref{fig:diagram6} shows the newly developed \texttt{stencil.reduce} operations in their printed form, and the \texttt{reductions} section on the \texttt{stencil.apply} operation, which holds the \texttt{memref} to which the scalar reduction value should be written. As well as this, the body contains an \texttt{ops.get\_index} operation, which returns the current indices of the grid cell.
+
+\subsection{Lowering Stencil Dialect to Core MLIR Dialects}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram6.png}
+    \caption{Stencil dialect lowering to the core MLIR dialects.}
+    \label{fig:diagram6}
+\end{figure}
+
+From the stencil dialect, \texttt{ConvertStencilToLLMLIRPass} is used to convert the IR to a representation that consists of only core MLIR dialects. The \texttt{scf.parallel} operation represents the iteration over the grid mesh and can be transformed into more hardware-specific dialects later in the pipeline.
+
+% include the part about reduction lowering (reference if needed)
+% also include the ops.get_index_arg
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram7.png}
+    \caption{OPS index lowering.}
+    \label{fig:diagram7}
+\end{figure}
+
+Only after translating the IR to the core MLIR dialects can the \texttt{ops.get\_index} operation be lowered. The \texttt{scf.parallel} construct shows the $x$ and $y$ indexes as arguments in its body region (these are denoted as \texttt{\%11} and \texttt{\%12} in Figure~\ref{fig:diagram7}, respectively). The \texttt{LowerOPSIndexPass} compiler pass lowers the \texttt{ops.get\_index} operation to take the index from the \texttt{scf.parallel} construct, and load it to an \texttt{i32} data type (so it can be used in arithmetic calculations). This is achieved thorough the \texttt{arith.index\_cast} operation.
+
+\section{Backend Lowering}
+
+At this stage in the pipeline, the lowering becomes architecture specific for the target hardware.
+% lowering now becomes platform specific
+
+\subsection{Lowering to CPUs for Sequential Execution}
+
+% MLIR lowering stages
+% Final lowering
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram8.png}
+    \caption{Core MLIR dialects lowering to sequential CPU IR.}
+    \label{fig:placeholder}
+\end{figure}
+
+The lowering for sequential CPU execution is relatively straightforward, as each high-level construct is systematically lowered to the LLVM dialect before being finally translated into LLVM IR.
+
+\subsection{Lowering to CPUs for Parallel Execution with OpenMP}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram9.png}
+    \caption{Core MLIR dialects lowering to the OpenMP dialect.}
+    \label{fig:placeholder}
+\end{figure}
+
+For OpenMP lowering, a key pass, \texttt{convert-scf-to-openmp}, converts the parallel loop construct into the \texttt{omp} dialect. This includes explicitly materialising OpenMP constructs for parallel execution, including the declaration of reduction operations if present.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram10.png}
+    \caption{Final OpenMP dialect lowering.}
+    \label{fig:placeholder}
+\end{figure}
+
+Finally, all non-OpenMP constructs are lowered to the LLVM dialect, after which the full IR module is translated into LLVM IR. This final step also maps the remaining OpenMP constructs to calls into the OpenMP runtime library.
+
+\subsection{Lowering to NVIDIA GPUs}
+\label{ssec:gpu-lowering}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram11.png}
+    \caption{Core MLIR dialects lowering to the GPU dialect.}
+    \label{fig:placeholder}
+\end{figure}
+
+For NVIDIA GPU lowering, the \texttt{scf.parallel} loop is first annotated with mapping information that specifies how loop iterations are assigned to GPU execution dimensions. This mapping encodes the relationship between loop indices and GPU constructs such as block and thread dimensions using \texttt{gpu.loop\_dim\_map} attributes. The annotated loop is then transformed into a \texttt{gpu.launch} operation, which represents execution on the GPU and defines the kernel launch configuration.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram12.png}
+    \caption{Further GPU dialect lowering.}
+    \label{fig:placeholder}
+\end{figure}
+
+The \texttt{gpu-kernel-outlining} pass then extracts GPU-executable regions into separate \texttt{gpu.module}s, enabling independent compilation of GPU kernels from host-side CPU code.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram13.png}
+    \caption{Final GPU dialect lowering.}
+    \label{fig:placeholder}
+\end{figure}
+
+The shown passes then attach the NVIDIA GPU target information, and lowers certain operations to the \texttt{nvvm} dialect. This represents a low-level intermediate representation that maps operations onto NVIDIA’s own IR, allowing bridging to CUDA/PTX code generation.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{images/6_lowering_strategy/diagram14.png}
+    \caption{Final stages of GPU lowering.}
+    \label{fig:placeholder}
+\end{figure}
+
+Finally, higher level constructs get lowered to the LLVM dialect, and the \texttt{gpu.module} constructs get built into PTX binaries using the \texttt{gpu-module-to-binary} pass.
